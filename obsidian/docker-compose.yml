@@ -1,0 +1,66 @@
+name: obsidian-sync
+services:
+  couchdb:
+    image: couchdb:3.5
+    restart: unless-stopped
+    environment:
+      COUCHDB_USER: ${COUCHDB_USER}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
+    volumes:
+      - couchdb-data:/opt/couchdb/data
+      - ./livesync.ini:/opt/couchdb/etc/local.d/livesync.ini
+    networks:
+      - default
+      - proxy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsu \"$$COUCHDB_USER:$$COUCHDB_PASSWORD\" http://127.0.0.1:5984/_up"]
+      interval: 10s
+      retries: 12
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.couchdb.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.couchdb.entrypoints=websecure
+      - traefik.http.routers.couchdb.tls.certresolver=le
+      - traefik.http.services.couchdb.loadbalancer.server.port=5984
+
+  couchdb-init:
+    image: curlimages/curl:latest
+    depends_on:
+      couchdb:
+        condition: service_healthy
+    env_file: .env
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        A="$$COUCHDB_USER:$$COUCHDB_PASSWORD"
+        H=http://couchdb:5984
+        curl -sS -u "$$A" -X PUT "$$H/$$SYNC_DB"
+        curl -sS -u "$$A" -X PUT "$$H/_users/org.couchdb.user:$$SYNC_USER" \
+          -H "Content-Type: application/json" \
+          -d "{\"name\":\"$$SYNC_USER\",\"password\":\"$$SYNC_PASSWORD\",\"roles\":[],\"type\":\"user\"}"
+        curl -sS -u "$$A" -X PUT "$$H/$$SYNC_DB/_security" \
+          -H "Content-Type: application/json" \
+          -d "{\"members\":{\"names\":[\"$$SYNC_USER\"],\"roles\":[]}}"
+
+  couchdb-backup:
+    image: alpine:3
+    restart: unless-stopped
+    volumes:
+      - couchdb-data:/data:ro
+      - ./backups:/backups
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          F=/backups/couchdb-$$(date +%F-%H%M).tar.gz
+          tar czf "$$F.tmp" -C /data . && mv "$$F.tmp" "$$F"
+          find /backups -name 'couchdb-*.tar.gz' -mtime +7 -delete
+          sleep 86400
+        done
+
+volumes:
+  couchdb-data:
+  
+networks:
+  proxy:
+    external: true
