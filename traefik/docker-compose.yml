@@ -9,24 +9,21 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "8080:8080"
-    command:
-      - --providers.docker=true
-      - --providers.docker.exposedbydefault=false
-      - --entrypoints.web.address=:80
-      - --entrypoints.websecure.address=:443
     labels:
       - traefik.enable=true
       - traefik.http.routers.traefik.rule=Host(`traefik.kishan-vaghamashi.com`)
       - traefik.http.routers.traefik.entrypoints=websecure
       - traefik.http.routers.traefik.service=api@internal
       - traefik.http.routers.traefik.tls.certresolver=letsencrypt
+      - traefik.http.routers.traefik.middlewares=dashboard-auth
+      - traefik.http.middlewares.dashboard-auth.basicauth.usersfile=/secrets/users
     networks:
       - proxy
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik.yml:/etc/traefik/traefik.yml:ro
       - ./letsencrypt:/letsencrypt
+      - ./secrets:/secrets:ro
     restart: unless-stopped
 
 networks:
